@@ -41,6 +41,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
@@ -120,6 +124,22 @@ val Palette = listOf(
     Color(0xFF5DCAA5), Color(0xFFED93B1), Color(0xFFEF9F27)
 )
 
+val ExtraPalette = listOf(
+    Color(0xFFE53935), Color(0xFFFB8C00), Color(0xFFFDD835), Color(0xFF43A047),
+    Color(0xFF00ACC1), Color(0xFF1E88E5), Color(0xFF8E24AA), Color(0xFFD81B60),
+    Color(0xFFFFFFFF), Color(0xFF9E9E9E)
+)
+
+/** Stored value: >= 0 is an index into Palette (legacy), < 0 is a literal ARGB int. */
+fun colorOf(v: Int): Color = if (v < 0) Color(v) else Palette[v % Palette.size]
+
+val EmojiChoices = listOf(
+    "🏠","💼","💰","💳","🏦","📈","🛒","🛍️","🍔","🍕","☕","🍺","🎵","🎧","🎬","🎮","📷","🖼️",
+    "📱","💻","🖥️","⌨️","📚","📖","✏️","📝","📅","⏰","🗺️","🚗","🚌","✈️","🚲","🏃","💪","🧘",
+    "❤️","💬","📞","✉️","👥","👨‍👩‍👧","🎓","🏥","💊","🌦️","🌍","📰","🔧","🔒","🔔","⭐","🔥","⚡",
+    "🌈","🌙","☀️","🌳","🐶","🐱","🎁","🎉","🧠","🤖","🛠️","🧾","📦","🎨","🎲","⚽","🏀","🎸"
+).map { "e:$it" }
+
 val IconChoices: List<Pair<String, ImageVector>> = listOf(
     "star" to Icons.Filled.Star,
     "heart" to Icons.Filled.Favorite,
@@ -140,6 +160,8 @@ val IconChoices: List<Pair<String, ImageVector>> = listOf(
     "search" to Icons.Filled.Search,
     "send" to Icons.Filled.Send
 )
+
+fun emojiOf(key: String): String? = if (key.startsWith("e:")) key.drop(2) else null
 
 fun iconFor(key: String): ImageVector? = IconChoices.firstOrNull { it.first == key }?.second
 
@@ -241,7 +263,7 @@ fun Clock(onClick: () -> Unit) {
 
 @Composable
 fun GroupBubble(g: Group, modifier: Modifier = Modifier) {
-    val color = Palette[g.color % Palette.size]
+    val color = colorOf(g.color)
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -254,7 +276,10 @@ fun GroupBubble(g: Group, modifier: Modifier = Modifier) {
             contentAlignment = Alignment.Center
         ) {
             val ic = iconFor(g.icon)
-            if (ic != null) {
+            val em = emojiOf(g.icon)
+            if (em != null) {
+                Text(em, fontSize = 30.sp)
+            } else if (ic != null) {
                 Icon(ic, contentDescription = g.name, tint = Color.White, modifier = Modifier.size(28.dp))
             } else {
                 Text(g.name.take(1).uppercase(), color = Color.White, fontSize = 24.sp)
@@ -460,7 +485,7 @@ fun RingScreen(
     onAdd: () -> Unit,
     onAppMenu: (String) -> Unit
 ) {
-    val color = Palette[group.color % Palette.size]
+    val color = colorOf(group.color)
     var go by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { go = true }
     val p by animateFloatAsState(if (go) 1f else 0f, tween(350), label = "ring")
@@ -522,7 +547,8 @@ fun GroupDialog(
     var color by remember { mutableIntStateOf(initial?.color ?: 0) }
     var icon by remember { mutableStateOf(initial?.icon ?: "letter") }
     var error by remember { mutableStateOf(false) }
-    val options = listOf("letter") + IconChoices.map { it.first }
+    val options = listOf("letter") + EmojiChoices + IconChoices.map { it.first }
+    var hue by remember { mutableStateOf(0f) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -540,17 +566,55 @@ fun GroupDialog(
                 Spacer(Modifier.height(12.dp))
                 Text("Color", color = Color(0xFFBBBBBB), fontSize = 13.sp)
                 Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Palette.forEachIndexed { i, c ->
-                        Box(
-                            Modifier
-                                .size(30.dp)
-                                .clip(CircleShape)
-                                .background(c)
-                                .border(if (i == color) 2.dp else 0.dp, Color.White, CircleShape)
-                                .clickable { color = i }
-                        )
+                val swatches = Palette + ExtraPalette
+                swatches.map { it.toArgb() }.chunked(6).forEach { row ->
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(bottom = 8.dp)
+                    ) {
+                        row.forEach { argb ->
+                            Box(
+                                Modifier
+                                    .size(30.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(argb))
+                                    .border(if (color == argb) 2.dp else 0.dp, Color.White, CircleShape)
+                                    .clickable { color = argb }
+                            )
+                        }
                     }
+                }
+                Text("Custom", color = Color(0xFFBBBBBB), fontSize = 12.sp)
+                Spacer(Modifier.height(6.dp))
+                val hueBrush = remember {
+                    Brush.horizontalGradient((0..6).map { Color.hsv(it * 60f, 0.85f, 1f) })
+                }
+                BoxWithConstraints(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(28.dp)
+                        .clip(CircleShape)
+                        .background(hueBrush)
+                        .pointerInput(Unit) {
+                            detectTapGestures { o ->
+                                hue = (o.x / size.width * 360f).coerceIn(0f, 360f)
+                                color = Color.hsv(hue, 0.85f, 1f).toArgb()
+                            }
+                        }
+                        .pointerInput(Unit) {
+                            detectHorizontalDragGestures { change, _ ->
+                                hue = (change.position.x / size.width * 360f).coerceIn(0f, 360f)
+                                color = Color.hsv(hue, 0.85f, 1f).toArgb()
+                            }
+                        }
+                ) {
+                    Box(
+                        Modifier
+                            .offset(x = maxWidth * (hue / 360f) - 3.dp)
+                            .width(6.dp)
+                            .fillMaxHeight()
+                            .background(Color.White, CircleShape)
+                    )
                 }
                 Spacer(Modifier.height(16.dp))
                 Text("Icon", color = Color(0xFFBBBBBB), fontSize = 13.sp)
@@ -564,7 +628,10 @@ fun GroupDialog(
                             val tone = if (key == icon) Color.White else Color(0x55FFFFFF)
                             CircleButton(42.dp, tone, onClick = { icon = key }) {
                                 val ic = iconFor(key)
-                                if (ic != null) {
+                                val em = emojiOf(key)
+                                if (em != null) {
+                                    Text(em, fontSize = 20.sp)
+                                } else if (ic != null) {
                                     Icon(ic, contentDescription = key, tint = Color.White, modifier = Modifier.size(20.dp))
                                 } else {
                                     Text("Aa", color = Color.White, fontSize = 13.sp)
@@ -676,6 +743,31 @@ private fun safeStart(ctx: Context, intent: Intent) {
     }
 }
 
+private val CLOCK_PACKAGES = listOf(
+    "com.android.deskclock", "com.google.android.deskclock", "com.sec.android.app.clockpackage",
+    "com.oneplus.deskclock", "com.coloros.alarmclock", "com.huawei.deskclock", "com.asus.deskclock"
+)
+
+private fun tryStart(ctx: Context, intent: Intent): Boolean = try {
+    ctx.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true
+} catch (e: Exception) { false }
+
+fun openClock(ctx: Context) {
+    val pm = ctx.packageManager
+    for (pkg in CLOCK_PACKAGES) {
+        val i = pm.getLaunchIntentForPackage(pkg)
+        if (i != null && tryStart(ctx, i)) return
+    }
+    if (tryStart(ctx, Intent(AlarmClock.ACTION_SHOW_ALARMS))) return
+    // Last resort: any launcher app whose label looks like a clock.
+    val main = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+    val hit = pm.queryIntentActivities(main, 0).firstOrNull {
+        val n = it.loadLabel(pm).toString().lowercase()
+        n.contains("clock") || n.contains("orologio") || n.contains("sveglia")
+    }
+    hit?.let { pm.getLaunchIntentForPackage(it.activityInfo.packageName)?.let { i -> tryStart(ctx, i) } }
+}
+
 @Composable
 fun LauncherRoot(
     state: LauncherState,
@@ -703,7 +795,7 @@ fun LauncherRoot(
             onCall = { safeStart(ctx, Intent(Intent.ACTION_DIAL)) },
             onOptions = { showOptions = true },
             onCamera = { safeStart(ctx, Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)) },
-            onClock = { safeStart(ctx, Intent(AlarmClock.ACTION_SHOW_ALARMS)) }
+            onClock = { openClock(ctx) }
         )
     } else {
         RingScreen(
